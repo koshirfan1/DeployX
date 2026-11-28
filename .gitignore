@@ -1,0 +1,102 @@
+# ============================================================================
+# DeployX Project .gitignore
+# ============================================================================
+
+# --- Logs ---
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+firebase-debug.log*
+firebase-debug.*.log*
+
+# --- Firebase ---
+.firebase/
+# .firebaserc is intentionally NOT ignored so teammates can deploy to the same project.
+# Uncomment the line below if you want each developer to create their own Firebase project.
+# .firebaserc
+
+# --- Functions build output ---
+functions/lib/
+deployx-functions/lib/
+
+# --- Runtime data ---
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# --- Instrumented libs / coverage ---
+lib-cov
+coverage
+.nyc_output
+.grunt
+
+# --- Bower ---
+bower_components
+
+# --- Node / Waf ---
+.lock-wscript
+build/Release
+
+# --- Dependency directories ---
+node_modules/
+
+# --- npm cache / pack ---
+.npm
+*.tgz
+
+# --- ESLint ---
+.eslintcache
+
+# --- Node REPL ---
+.node_repl_history
+
+# --- dotenv environment files (never commit secrets) ---
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# --- Data Connect ---
+.dataconnect
+
+# --- Build output (Vite) ---
+dist/
+build/
+*.local
+
+# --- TypeScript ---
+*.tsbuildinfo
+!**/tsconfig.json
+
+# --- IDE / Editors ---
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+*.sublime-*
+*.code-workspace
+
+# --- OS generated files ---
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# --- Cloudflare / Wrangler ---
+.wrangler/
+wrangler.toml.dev.vars
+
+# --- Misc ---
+*.swp
+*.swo
+*~

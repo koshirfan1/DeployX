@@ -1,0 +1,14 @@
+name = "deployx-worker"
+main = "worker/src/index.ts"
+compatibility_date = "2026-11-28"
+
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "deployx-assets"
+
+[[observability.enabled]]
+logs = true
+metrics = true
+
+[vars]
+WORKER_ENV = "production"
