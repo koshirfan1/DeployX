@@ -6,11 +6,16 @@ export interface DeploymentFile {
   encoding?: 'utf8' | 'base64'; // base64 for binary files (images, fonts)
 }
 
+export type OutreachStatus = 'draft' | 'sent' | 'replied' | 'won' | 'lost';
+
 export interface Project {
   id: string;
   name: string;
   slug: string;
   clientName?: string;
+  clientPhone?: string;           // digits with country code, e.g. 923001234567
+  outreachStatus?: OutreachStatus; // your pipeline: draft -> sent -> replied -> won/lost
+  sentAt?: number;               // when it was marked as sent (for follow-up reminders)
   ownerId: string;
   isPublished: boolean;
   fileCount: number;

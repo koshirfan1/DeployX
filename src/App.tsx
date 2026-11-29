@@ -23,6 +23,7 @@ export default function App() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0); // bumps Dashboard re-fetch after share-modal edits
 
   // Check URL pathname for direct public link /s/:slug or /p/:slug
   useEffect(() => {
@@ -98,6 +99,7 @@ export default function App() {
       {/* Main SaaS Content */}
       <main className="flex-1 pb-16">
         <Dashboard
+          refreshKey={refreshKey}
           onOpenCreate={() => {
             if (!user) {
               setIsAuthOpen(true);
@@ -166,6 +168,10 @@ export default function App() {
         isOpen={isShareOpen}
         project={activeProject}
         onClose={() => setIsShareOpen(false)}
+        onUpdated={(updated) => {
+          setActiveProject(updated);
+          setRefreshKey((k) => k + 1);
+        }}
         onOpenLive={(proj) => {
           setIsShareOpen(false);
           setActiveProject(proj);

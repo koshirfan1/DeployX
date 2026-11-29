@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { Project } from '../../types/project';
+import { Project, OutreachStatus } from '../../types/project';
+import {
+  STATUS_LABELS,
+  STATUS_ORDER,
+  getStatus,
+  getPipelineState,
+  getTemplate,
+  buildMessage,
+  publicLink,
+  formatRelativeTime,
+  PipelineState,
+} from '../../services/outreach';
 import {
   Globe,
   Code,
@@ -11,7 +22,9 @@ import {
   Copy,
   User,
   Eye,
-  Clock
+  Clock,
+  MessageSquare,
+  BellRing
 } from 'lucide-react';
 
 interface ProjectCardProps {
@@ -21,7 +34,18 @@ interface ProjectCardProps {
   onShare: (project: Project) => void;
   onDelete: (project: Project) => void;
   onOpenLive: (project: Project) => void;
+  onStatusChange: (project: Project, status: OutreachStatus) => void;
 }
+
+const STATE_STYLES: Record<PipelineState, { label: string; cls: string }> = {
+  draft: { label: 'Draft', cls: 'bg-slate-500/10 text-slate-300 border-slate-500/30' },
+  sent: { label: 'Sent', cls: 'bg-blue-500/10 text-blue-300 border-blue-500/30' },
+  opened: { label: 'Opened', cls: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30' },
+  followup: { label: 'Follow-up due', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40' },
+  replied: { label: 'Replied', cls: 'bg-violet-500/10 text-violet-300 border-violet-500/30' },
+  won: { label: 'Won', cls: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' },
+  lost: { label: 'Not interested', cls: 'bg-red-500/10 text-red-300 border-red-500/30' },
+};
 
 export const ProjectCard: React.FC<ProjectCardProps> = ({
   project,
@@ -30,28 +54,27 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onShare,
   onDelete,
   onOpenLive,
+  onStatusChange,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [msgCopied, setMsgCopied] = useState(false);
 
-  const fullUrl = `${window.location.origin}/s/${project.slug}`;
+  const fullUrl = publicLink(project.slug);
+  const state = getPipelineState(project);
+  const stateStyle = STATE_STYLES[state];
+
+  const handleCopyMessage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(buildMessage(getTemplate(), { clientName: project.clientName, link: fullUrl }));
+    setMsgCopied(true);
+    setTimeout(() => setMsgCopied(false), 2000);
+  };
 
   const handleCopyLink = (e: React.MouseEvent) => {
     e.stopPropagation();
     navigator.clipboard.writeText(fullUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const formatRelativeTime = (timestamp?: number) => {
-    if (!timestamp) return 'Never';
-    const seconds = Math.floor((Date.now() - timestamp) / 1000);
-    if (seconds < 60) return 'Just now';
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
-    const days = Math.floor(hours / 24);
-    return `${days}d ago`;
   };
 
   return (
@@ -108,6 +131,36 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           <Clock className="w-3.5 h-3.5" />
           <span>Visits: {formatRelativeTime(project.lastVisitedAt)}</span>
         </span>
+      </div>
+
+      {/* Outreach pipeline */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
+        <span className={`px-2 py-1 rounded-full border text-[10px] font-semibold flex items-center gap-1 ${stateStyle.cls}`}>
+          {state === 'followup' && <BellRing className="w-3 h-3" />}
+          {stateStyle.label}
+        </span>
+
+        <div className="flex items-center gap-1.5">
+          <select
+            value={getStatus(project)}
+            onChange={(e) => onStatusChange(project, e.target.value as OutreachStatus)}
+            className="bg-slate-900 border border-slate-800 text-slate-300 text-[11px] rounded-lg px-2 py-1 focus:outline-none focus:border-blue-500"
+            title="Update outreach status"
+          >
+            {STATUS_ORDER.map((st) => (
+              <option key={st} value={st}>{STATUS_LABELS[st]}</option>
+            ))}
+          </select>
+
+          <button
+            onClick={handleCopyMessage}
+            className="px-2 py-1 rounded-lg bg-emerald-600/10 text-emerald-300 hover:bg-emerald-600 hover:text-white transition text-[11px] font-medium flex items-center gap-1"
+            title="Copy WhatsApp message with link"
+          >
+            {msgCopied ? <Check className="w-3 h-3" /> : <MessageSquare className="w-3 h-3" />}
+            {msgCopied ? 'Copied' : 'Message'}
+          </button>
+        </div>
       </div>
 
       {/* Action Buttons Grid */}

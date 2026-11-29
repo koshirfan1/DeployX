@@ -15,7 +15,7 @@ import {
   orderBy,
   increment
 } from 'firebase/firestore';
-import { Project, CreateProjectInput, DeploymentFile } from '../types/project';
+import { Project, CreateProjectInput, DeploymentFile, OutreachStatus } from '../types/project';
 
 // Local storage fallback key for Demo Mode
 const LOCAL_STORAGE_KEY = 'deployx_demo_projects';
@@ -66,6 +66,7 @@ export const createProject = async (input: CreateProjectInput): Promise<Project>
     name: input.name,
     slug: cleanSlug,
     clientName: input.clientName || '',
+    outreachStatus: 'draft',
     ownerId: input.ownerId,
     isPublished: true,
     fileCount: 1,
@@ -145,11 +146,12 @@ export const getProjectBySlug = async (slug: string): Promise<Project | null> =>
   }
 
   try {
-    const projectsRef = collection(db, 'projects');
-    const q = query(projectsRef, where('slug', '==', cleanSlug));
-    const snapshot = await getDocs(q);
-    if (snapshot.empty) return null;
-    return snapshot.docs[0].data() as Project;
+    // slugs/{slug} -> projectId -> projects/{projectId} (single-doc reads, public-safe)
+    const slugSnap = await getDoc(doc(db, 'slugs', cleanSlug));
+    if (!slugSnap.exists()) return null;
+    const projectSnap = await getDoc(doc(db, 'projects', slugSnap.data().projectId));
+    if (!projectSnap.exists()) return null;
+    return projectSnap.data() as Project;
   } catch (err) {
     console.error('Error fetching project by slug:', err);
     return null;
@@ -183,6 +185,34 @@ export const updateProjectFiles = async (
     isPublished,
     updatedAt: now,
   });
+};
+
+export type OutreachPatch = Partial<Pick<Project, 'clientPhone' | 'outreachStatus' | 'sentAt'>>;
+
+/** Update pipeline fields (status / phone / sentAt) without touching updatedAt. */
+export const updateProjectOutreach = async (projectId: string, patch: OutreachPatch): Promise<void> => {
+  const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+  if (Object.keys(clean).length === 0) return;
+
+  if (!isFirebaseConfigured || !db) {
+    const local = getLocalProjects();
+    const idx = local.findIndex(p => p.id === projectId);
+    if (idx !== -1) {
+      local[idx] = { ...local[idx], ...clean };
+      saveLocalProjects(local);
+    }
+    return;
+  }
+
+  await updateDoc(doc(db, 'projects', projectId), clean);
+};
+
+/** Change status; stamps sentAt when a demo is marked as sent. */
+export const setProjectStatus = async (project: Project, status: OutreachStatus): Promise<Project> => {
+  const patch: OutreachPatch = { outreachStatus: status };
+  if (status === 'sent' && project.outreachStatus !== 'sent') patch.sentAt = Date.now();
+  await updateProjectOutreach(project.id, patch);
+  return { ...project, ...patch };
 };
 
 export const incrementProjectViews = async (slug: string): Promise<void> => {

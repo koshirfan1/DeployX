@@ -29,11 +29,5 @@
     "location": "africa-south1",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
-  },
-  "functions": [
-    {
-      "codebase": "default",
-      "source": "functions"
-    }
-  ]
+  }
 }

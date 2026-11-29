@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { getUserProjects, deleteProject } from '../../services/projectService';
+import { getUserProjects, deleteProject, setProjectStatus } from '../../services/projectService';
+import { getPipelineState } from '../../services/outreach';
 
-import { Project } from '../../types/project';
+import { Project, OutreachStatus } from '../../types/project';
 import { ProjectCard } from './ProjectCard';
 import {
   Rocket,
@@ -20,7 +21,17 @@ interface DashboardProps {
   onUploadProject: (project: Project) => void;
   onShareProject: (project: Project) => void;
   onOpenLive: (project: Project) => void;
+  refreshKey?: number; // bump to silently re-fetch (e.g. after the share modal changes a project)
 }
+
+type Filter = 'all' | 'draft' | 'sent' | 'followup' | 'replied' | 'won' | 'lost';
+
+const matchesFilter = (p: Project, f: Filter): boolean => {
+  if (f === 'all') return true;
+  const st = getPipelineState(p);
+  if (f === 'sent') return st === 'sent' || st === 'opened';
+  return st === f;
+};
 
 export const Dashboard: React.FC<DashboardProps> = ({
   onOpenCreate,
@@ -28,15 +39,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onUploadProject,
   onShareProject,
   onOpenLive,
+  refreshKey = 0,
 }) => {
   const { user } = useAuth();
+  const [filter, setFilter] = useState<Filter>('all');
   const [projects, setProjects] = useState<Project[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const fetchProjects = async () => {
+  const fetchProjects = async (silent = false) => {
     if (!user) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const data = await getUserProjects(user.uid);
       setProjects(data);
@@ -51,6 +64,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
     fetchProjects();
   }, [user]);
 
+  useEffect(() => {
+    if (refreshKey > 0) fetchProjects(true);
+  }, [refreshKey]);
+
+  const handleStatusChange = async (project: Project, status: OutreachStatus) => {
+    const updated = await setProjectStatus(project, status);
+    setProjects(prev => prev.map(p => (p.id === project.id ? updated : p)));
+  };
+
   const handleDelete = async (project: Project) => {
     if (confirm(`Are you sure you want to delete "${project.name}"? This action cannot be undone.`)) {
       await deleteProject(project.id);
@@ -58,14 +80,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  const filteredProjects = projects.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.slug.toLowerCase().includes(search.toLowerCase()) ||
-    (p.clientName && p.clientName.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filteredProjects = projects
+    .filter(p => matchesFilter(p, filter))
+    .filter(p =>
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      p.slug.toLowerCase().includes(search.toLowerCase()) ||
+      (p.clientName && p.clientName.toLowerCase().includes(search.toLowerCase()))
+    );
+
+  const filterChips: { key: Filter; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 'followup', label: 'Follow-up due' },
+    { key: 'draft', label: 'Draft' },
+    { key: 'sent', label: 'Sent' },
+    { key: 'replied', label: 'Replied' },
+    { key: 'won', label: 'Won' },
+    { key: 'lost', label: 'Not interested' },
+  ];
+  const countFor = (f: Filter) => projects.filter(p => matchesFilter(p, f)).length;
+  const totalViews = projects.reduce((acc, p) => acc + (p.viewsCount || 0), 0);
 
   const totalPublished = projects.filter(p => p.isPublished).length;
-  const totalFiles = projects.reduce((acc, p) => acc + (p.fileCount || 1), 0);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -118,11 +153,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-xl font-bold text-white">{totalFiles}</div>
-              <div className="text-xs text-slate-400">Hosted Files</div>
+              <div className="text-xl font-bold text-white">{totalViews}</div>
+              <div className="text-xs text-slate-400">Total Demo Views</div>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Pipeline filter chips */}
+      <div className="flex flex-wrap gap-2">
+        {filterChips.map(({ key, label }) => {
+          const count = countFor(key);
+          const active = filter === key;
+          const urgent = key === 'followup' && count > 0;
+          return (
+            <button
+              key={key}
+              onClick={() => setFilter(key)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                active
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : urgent
+                    ? 'bg-amber-500/10 border-amber-500/40 text-amber-300 hover:bg-amber-500/20'
+                    : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              {label} <span className="opacity-70">({count})</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Search & Actions Bar */}
@@ -139,7 +198,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         <button
-          onClick={fetchProjects}
+          onClick={() => fetchProjects()}
           title="Refresh Projects"
           className="p-2 text-slate-400 hover:text-white rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition"
         >
@@ -165,6 +224,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               onShare={onShareProject}
               onDelete={handleDelete}
               onOpenLive={onOpenLive}
+              onStatusChange={handleStatusChange}
             />
           ))}
         </div>
