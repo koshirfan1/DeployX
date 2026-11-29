@@ -3,6 +3,7 @@ export interface DeploymentFile {
   content: string;    // text content or base64 data
   mimeType: string;   // e.g. "text/html"
   size?: number;
+  encoding?: 'utf8' | 'base64'; // base64 for binary files (images, fonts)
 }
 
 export interface Project {

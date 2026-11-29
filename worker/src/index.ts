@@ -8,14 +8,22 @@
  *   POST /upload/{slug}       - Upload files (JSON array of {path, content, mimeType})
  */
 
+import { handleMcp } from './mcp';
+import { isOwnerRequest } from './auth';
+
 export interface Env {
   R2_BUCKET: R2Bucket;
+  MCP_SECRET: string;
+  FIREBASE_SA: string;   // service account JSON (secret)
+  OWNER_UID: string;     // your Firebase Auth UID (var)
+  SITE_URL?: string;     // e.g. https://deployx-a5493.web.app (var)
+  FIREBASE_PROJECT_ID: string; // e.g. deployx-a5493 (var) - used to verify login tokens
 }
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
 const MIME_TYPES: Record<string, string> = {
@@ -37,6 +45,9 @@ const MIME_TYPES: Record<string, string> = {
   otf: 'font/otf',
   txt: 'text/plain',
 };
+
+const MAX_UPLOAD_FILES = 200;
+const FORBIDDEN_EXT = /\.(php|exe|sh|bat|cmd|py|pl|cgi|rb|jar|env|config|htaccess)$/i;
 
 function getMimeType(filePath: string): string {
   const ext = filePath.split('.').pop()?.toLowerCase();
@@ -62,7 +73,9 @@ async function serveFile(bucket: R2Bucket, key: string): Promise<Response> {
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set('Access-Control-Allow-Origin', '*');
-  headers.set('Cache-Control', 'public, max-age=3600');
+  // Short cache so revisions show up quickly; demos should never be indexed.
+  headers.set('Cache-Control', 'public, max-age=60');
+  headers.set('X-Robots-Tag', 'noindex, nofollow');
 
   // Override content-type based on extension for correctness
   const ct = getMimeType(key);
@@ -83,7 +96,7 @@ async function handleUpload(request: Request, bucket: R2Bucket, slug: string): P
     );
   }
 
-  let body: { files: Array<{ path: string; content: string; mimeType?: string }> };
+  let body: { files: Array<{ path: string; content: string; mimeType?: string; encoding?: 'utf8' | 'base64' }> };
   try {
     body = await request.json();
   } catch {
@@ -100,6 +113,13 @@ async function handleUpload(request: Request, bucket: R2Bucket, slug: string): P
     );
   }
 
+  if (body.files.length > MAX_UPLOAD_FILES) {
+    return new Response(
+      JSON.stringify({ error: `Too many files (max ${MAX_UPLOAD_FILES})` }),
+      { status: 413, headers: { 'Content-Type': 'application/json', ...CORS_HEADERS } }
+    );
+  }
+
   const uploaded: string[] = [];
   const errors: string[] = [];
 
@@ -110,11 +130,23 @@ async function handleUpload(request: Request, bucket: R2Bucket, slug: string): P
         errors.push(`Invalid path: ${file.path}`);
         continue;
       }
+      if (FORBIDDEN_EXT.test(cleanPath)) {
+        errors.push(`File type not allowed: ${file.path}`);
+        continue;
+      }
 
       const content = typeof file.content === 'string' ? file.content : '';
       const r2Key = `${slug}/${cleanPath}`;
 
-      await bucket.put(r2Key, content, {
+      let data: string | Uint8Array = content;
+      if (file.encoding === 'base64') {
+        const bin = atob(content);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        data = bytes;
+      }
+
+      await bucket.put(r2Key, data, {
         httpMetadata: {
           contentType: file.mimeType || getMimeType(cleanPath),
         },
@@ -149,6 +181,12 @@ export default {
       return new Response(null, { headers: CORS_HEADERS });
     }
 
+    // Route: POST /mcp/{secret} - MCP server for Claude connector
+    const mcpMatch = path.match(/^\/mcp\/([A-Za-z0-9_-]+)\/?$/);
+    if (mcpMatch) {
+      return handleMcp(request, env, mcpMatch[1]);
+    }
+
     // Route: GET /s/{slug}/{file*} - serve site asset
     const serveMatch = path.match(/^\/s\/([a-zA-Z0-9_-]+)\/(.+)$/);
     if (serveMatch && request.method === 'GET') {
@@ -168,6 +206,12 @@ export default {
     const uploadMatch = path.match(/^\/upload\/([a-zA-Z0-9_-]+)\/?$/);
     if (uploadMatch && request.method === 'POST') {
       const [, slug] = uploadMatch;
+      if (!(await isOwnerRequest(request, env))) {
+        return new Response(
+          JSON.stringify({ error: 'Unauthorized: please log in as the site owner' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', ...CORS_HEADERS } }
+        );
+      }
       return handleUpload(request, env.R2_BUCKET, slug);
     }
 

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { getProjectBySlug, incrementProjectViews } from '../../services/projectService';
 import { getPublicUrl } from '../../services/storageService';
 import { Project } from '../../types/project';
@@ -13,6 +14,10 @@ export const LiveSiteViewer: React.FC<LiveSiteViewerProps> = ({ slug, onBackToDa
   const [project, setProject] = useState<Project | null>(null);
   const [loading, setLoading] = useState(true);
   const [siteUrl, setSiteUrl] = useState('');
+  const { user, loading: authLoading } = useAuth();
+  const viewCounted = useRef(false);
+
+  const isOwner = !!user && !!project && user.uid === project.ownerId;
 
   useEffect(() => {
     const loadProject = async () => {
@@ -21,17 +26,25 @@ export const LiveSiteViewer: React.FC<LiveSiteViewerProps> = ({ slug, onBackToDa
       setProject(data);
 
       if (data) {
-        // Increment atomic analytics view count
-        incrementProjectViews(slug);
         setSiteUrl(getPublicUrl(data.slug));
       }
       setLoading(false);
     };
 
+    viewCounted.current = false;
     loadProject();
   }, [slug]);
 
-  if (loading) {
+  // Count a view once, and only for real visitors (not the owner previewing their own demo)
+  useEffect(() => {
+    if (!project || authLoading || viewCounted.current) return;
+    viewCounted.current = true;
+    if (!isOwner) {
+      incrementProjectViews(project.slug);
+    }
+  }, [project, authLoading, isOwner]);
+
+  if (loading || authLoading) {
     return (
       <div className="h-screen w-screen bg-[#090d16] flex flex-col items-center justify-center text-slate-100">
         <RefreshCw className="w-8 h-8 text-blue-500 animate-spin mb-3" />
@@ -64,7 +77,8 @@ export const LiveSiteViewer: React.FC<LiveSiteViewerProps> = ({ slug, onBackToDa
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-950 overflow-hidden">
-      {/* Mini Host Header */}
+      {/* Mini Host Header - only shown to the owner; clients see just the demo */}
+      {isOwner && (
       <div className="h-11 bg-slate-950 border-b border-slate-800 px-4 flex items-center justify-between shrink-0 text-slate-300">
         <div className="flex items-center gap-3">
           {onBackToDashboard && (
@@ -89,6 +103,7 @@ export const LiveSiteViewer: React.FC<LiveSiteViewerProps> = ({ slug, onBackToDa
           <span>URL: /s/{project.slug}</span>
         </div>
       </div>
+      )}
 
       {/* Fullscreen Iframe served by Cloudflare Worker */}
       <iframe

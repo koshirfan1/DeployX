@@ -352,6 +352,10 @@ export const WebEditor: React.FC<WebEditorProps> = ({ project, onBack, onOpenLiv
                 <RefreshCw className="w-4 h-4 animate-spin mr-2 text-blue-500" />
                 Loading files from hosting...
               </div>
+            ) : activeFile.encoding === 'base64' ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400 text-center px-6">
+                Binary file ({activeFile.path}) - it cannot be edited here. Re-upload a ZIP to replace it.
+              </div>
             ) : (
               <Editor
                 height="100%"
